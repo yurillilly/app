@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Foodie Rescue - 食品ロス削減アプリ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            overscroll-behavior: none;
+        }
+
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        #map-area {
+            cursor: grab;
+            background-image: radial-gradient(#cbd5e1 1.5px, transparent 1.5px);
+            background-size: 40px 40px;
+        }
+        #map-area:active {
+            cursor: grabbing;
+        }
+
+        .animate-slide-in {
+            animation: slideIn 0.3s ease-out forwards;
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); }
+            to { transform: translateX(0); }
+        }
+
+        .safe-area-bottom {
+            padding-bottom: env(safe-area-inset-bottom, 2.5rem);
+        }
+    </style>
+</head>
+<body class="bg-[#FDFCFB] text-slate-700 h-screen overflow-hidden">
+
+    <div id="app" class="flex flex-col h-full">
+        <!-- Header -->
+        <header id="main-header" class="px-6 py-4 bg-white border-b border-slate-100 flex justify-between items-center z-20">
+            <h1 class="text-xl font-bold text-[#718355]">Foodie Rescue</h1>
+            <div class="flex items-center gap-3">
+                <button onclick="toggleNotifications()" class="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center relative active:scale-95 transition-transform">
+                    <i data-lucide="bell" class="text-slate-400 w-6 h-6"></i>
+                    <span id="notif-badge" class="hidden absolute top-2 right-2 w-3 h-3 bg-red-500 border-2 border-white rounded-full"></span>
+                </button>
+                <button onclick="openProfile()" class="w-10 h-10 rounded-full bg-[#E9EDC9] flex items-center justify-center active:scale-95 transition-transform">
+                    <i data-lucide="user" class="text-[#718355] w-6 h-6"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 relative overflow-hidden">
+            
+            <!-- Home View -->
+            <div id="view-home" class="view p-6 space-y-8 overflow-y-auto h-full pb-24">
+                <section class="grid grid-cols-2 gap-4">
+                    <div class="bg-[#F0FDF4] p-4 rounded-3xl border border-[#BBF7D0] flex flex-col items-center justify-center">
+                        <i data-lucide="trending-down" class="text-[#718355] mb-1"></i>
+                        <span class="text-[10px] text-slate-500 font-bold">削減量</span>
+                        <span class="text-2xl font-bold text-[#718355]">12.5 <small class="text-xs">kg</small></span>
+                    </div>
+                    <div class="bg-[#FFFBEB] p-4 rounded-3xl border border-[#FEF3C7] flex flex-col items-center justify-center">
+                        <i data-lucide="piggy-bank" class="text-[#D97706] mb-1"></i>
+                        <span class="text-[10px] text-slate-500 font-bold">節約金額</span>
+                        <span class="text-2xl font-bold text-[#D97706]">¥4,200</span>
+                    </div>
+                </section>
+                <section>
+                    <h2 class="text-lg font-bold mb-4 flex items-center gap-2">
+                        <i data-lucide="alert-circle" class="text-[#FDBA74]" size="20"></i>早めに食べて！
+                    </h2>
+                    <div id="home-alerts" class="flex gap-4 overflow-x-auto pb-2 scrollbar-hide">
+                        <!-- Alerts dynamic -->
+                    </div>
+                </section>
+            </div>
+
+            <!-- Fridge View -->
+            <div id="view-fridge" class="view hidden p-6 h-full pb-24 overflow-y-auto">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-2xl font-bold text-slate-800">冷蔵庫</h2>
+                    <div class="flex gap-2">
+                        <button onclick="startCamera()" class="p-3 bg-[#718355] text-white rounded-full shadow-lg"><i data-lucide="camera" size="20"></i></button>
+                        <button onclick="toggleSearch()" class="p-3 bg-white border border-slate-200 text-slate-400 rounded-full"><i data-lucide="search" size="20"></i></button>
+                    </div>
+                </div>
+                <div id="search-bar" class="hidden mb-6 relative">
+                    <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size="18"></i>
+                    <input type="text" id="fridge-search" placeholder="検索..." class="w-full bg-white border border-slate-200 rounded-2xl py-3 pl-12 pr-4 text-sm font-medium outline-none">
+                </div>
+                <div id="inventory-grid" class="grid grid-cols-2 gap-4">
+                    <!-- Inventory dynamic -->
+                </div>
+            </div>
+
+            <!-- Share (Map) View -->
+            <div id="view-share" class="view hidden h-full relative overflow-hidden bg-slate-100">
+                <!-- Map UI -->
+                <div class="absolute top-6 left-6 z-10 pointer-events-none">
+                    <div class="bg-white/90 backdrop-blur-md px-4 py-2 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
+                        <div class="p-1.5 bg-[#718355]/10 rounded-lg"><i data-lucide="hand" class="text-[#718355]" size="16"></i></div>
+                        <div>
+                            <h2 class="text-sm font-bold text-slate-800">おすそわけマップ</h2>
+                            <p class="text-[9px] text-slate-400 font-bold uppercase">ドラッグして移動</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dragable Container -->
+                <div id="map-container" class="w-full h-full relative overflow-hidden">
+                    <div id="map-area" class="absolute w-[2000px] h-[2000px] bg-[#f8fafc] transition-transform duration-75 ease-out" style="transform: translate3d(-800px, -800px, 0);">
+                        <!-- Landmarks -->
+                        <div class="absolute top-[850px] left-[950px] w-[500px] h-[350px] bg-emerald-50 rounded-[5rem] border-4 border-emerald-100/50 flex items-center justify-center opacity-40">
+                            <span class="text-emerald-300 font-black text-xl tracking-widest uppercase">代々木公園付近</span>
+                        </div>
+                        <!-- Markers dynamic -->
+                        <div id="map-markers"></div>
+                    </div>
+                </div>
+
+                <!-- Item Detail Popup -->
+                <div id="map-item-popup" class="hidden absolute bottom-28 left-6 right-6 z-30 animate-in slide-in-from-bottom duration-300">
+                    <div class="bg-white rounded-[2.5rem] shadow-2xl p-6 border border-slate-100 relative">
+                        <button onclick="closeMapPopup()" class="absolute top-6 right-6 p-2 bg-slate-50 rounded-full text-slate-300"><i data-lucide="x" size="18"></i></button>
+                        <div id="popup-content" class="flex gap-5">
+                            <!-- Dynamic Content -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recipe View -->
+            <div id="view-recipe" class="view hidden p-6 h-full pb-24 overflow-y-auto">
+                <h2 class="text-2xl font-bold text-slate-800 mb-6">レスキューレシピ</h2>
+                <div id="recipe-input-area" class="space-y-6">
+                    <textarea id="ingredients-input" placeholder="冷蔵庫にある食材を入力してください..." class="w-full min-h-[180px] bg-white border border-slate-100 rounded-3xl p-6 shadow-sm outline-none font-medium text-sm leading-relaxed"></textarea>
+                    <button onclick="generateRecipe()" class="w-full py-4 rounded-3xl font-bold text-white bg-[#718355] flex items-center justify-center gap-2 shadow-lg shadow-[#718355]/20 active:scale-95 transition-transform">
+                        <i data-lucide="chef-hat" size="20"></i>レシピを生成
+                    </button>
+                </div>
+                <div id="recipe-result-area" class="hidden space-y-4">
+                    <div class="bg-white p-6 rounded-3xl border border-[#BBF7D0] relative">
+                        <button onclick="backToRecipeInput()" class="mb-4 text-xs font-bold text-[#718355] bg-[#F0FDF4] px-4 py-2 rounded-full inline-flex items-center gap-1">
+                            <i data-lucide="chevron-left" size="14"></i> 戻る
+                        </button>
+                        <div id="recipe-text" class="text-sm leading-relaxed whitespace-pre-wrap"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chat Overlay -->
+            <div id="chat-overlay" class="hidden absolute inset-0 bg-white z-[60] flex flex-col animate-slide-in">
+                <div class="px-6 py-4 border-b border-slate-100 flex items-center gap-4 bg-white">
+                    <button onclick="closeChat()" class="p-2 text-slate-400"><i data-lucide="chevron-left" size="24"></i></button>
+                    <div id="chat-avatar" class="w-10 h-10 rounded-full bg-[#E9EDC9] flex items-center justify-center text-[#718355] font-bold"></div>
+                    <div class="flex-1">
+                        <h3 id="chat-name" class="font-bold text-sm"></h3>
+                        <p class="text-[10px] text-green-500 font-bold">オンライン</p>
+                    </div>
+                    <div class="flex gap-4 text-slate-300">
+                        <button onclick="mockCall()"><i data-lucide="phone" size="20"></i></button>
+                        <button onclick="mockCall()"><i data-lucide="video" size="22"></i></button>
+                    </div>
+                </div>
+                <div id="chat-messages" class="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50">
+                    <!-- Messages dynamic -->
+                </div>
+                <div class="p-4 border-t border-slate-100 pb-10 bg-white">
+                    <div class="flex items-center gap-2 bg-slate-50 rounded-2xl px-4 py-1">
+                        <button class="p-2 text-slate-400"><i data-lucide="plus" size="20"></i></button>
+                        <input id="chat-input" type="text" placeholder="メッセージを入力..." class="flex-1 bg-transparent border-none focus:ring-0 text-sm py-3 outline-none">
+                        <button onclick="sendChatMessage()" class="p-2 text-[#718355]"><i data-lucide="send" size="18"></i></button>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- Navigation -->
+        <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-100 flex justify-around items-center px-4 py-4 safe-area-bottom z-30">
+            <button onclick="switchTab('home')" class="nav-btn active flex flex-col items-center gap-1 text-[#718355]">
+                <i data-lucide="home" size="24"></i><span class="text-[10px] font-bold">ホーム</span>
+            </button>
+            <button onclick="switchTab('fridge')" class="nav-btn flex flex-col items-center gap-1 text-slate-300">
+                <i data-lucide="refrigerator" size="24"></i><span class="text-[10px] font-bold">冷蔵庫</span>
+            </button>
+            <button onclick="switchTab('share')" class="nav-btn flex flex-col items-center gap-1 text-slate-300">
+                <i data-lucide="hand-heart" size="24"></i><span class="text-[10px] font-bold">おすそわけ</span>
+            </button>
+            <button onclick="switchTab('recipe')" class="nav-btn flex flex-col items-center gap-1 text-slate-300">
+                <i data-lucide="chef-hat" size="24"></i><span class="text-[10px] font-bold">レシピ</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- Modals & Camera -->
+    <div id="camera-overlay" class="hidden fixed inset-0 bg-black z-[100] flex flex-col">
+        <video id="webcam" autoplay playsinline class="flex-1 object-cover"></video>
+        <button onclick="stopCamera()" class="absolute top-8 right-8 text-white p-2 bg-black/20 rounded-full"><i data-lucide="x" size="32"></i></button>
+        <div class="p-12 flex flex-col items-center justify-center bg-black gap-4">
+            <button onclick="capturePhoto()" class="w-20 h-20 rounded-full border-4 border-white flex items-center justify-center">
+                <div class="w-16 h-16 bg-white rounded-full"></div>
+            </button>
+            <p class="text-white text-[10px] font-bold tracking-widest opacity-60">期限をスキャン</p>
+        </div>
+    </div>
+
+    <script>
+        // --- State Management ---
+        let currentTab = 'home';
+        let inventory = [
+            { id: 1, name: "牛乳", category: "乳製品", expiry: 2, quantity: "500ml", image: "🥛" },
+            { id: 2, name: "レタス", category: "野菜", expiry: 1, quantity: "1/2個", image: "🥬" },
+            { id: 3, name: "鶏もも肉", category: "肉・魚", expiry: 5, quantity: "300g", image: "🍗" },
+            { id: 4, name: "卵", category: "乳製品", expiry: 8, quantity: "6個", image: "🥚" }
+        ];
+
+        const rescueItems = [
+            { id: 101, user: "佐藤さん", item: "じゃがいも", distance: "300m", expiry: 1, image: "🥔", x: 850, y: 920 },
+            { id: 102, user: "田中さん", item: "パンミックス", distance: "500m", expiry: 2, image: "🍞", x: 1100, y: 1050 },
+            { id: 103, user: "伊藤さん", item: "完熟トマト", distance: "800m", expiry: 1, image: "🍅", x: 700, y: 1150 },
+            { id: 104, user: "鈴木さん", item: "豆腐", distance: "1.2km", expiry: 1, image: "⬜", x: 1250, y: 800 }
+        ];
+
+        let messages = [
+            { sender: 'them', text: 'こんにちは！じゃがいも、まだありますよ。', time: '10:00', status: 'read' },
+            { sender: 'me', text: 'ありがとうございます！18時頃伺います。', time: '10:05', status: 'read' }
+        ];
+
+        // --- Map Dragging Logic ---
+        let isDragging = false;
+        let startPos = { x: 0, y: 0 };
+        let currentMapPos = { x: -800, y: -800 };
+        const mapArea = document.getElementById('map-area');
+
+        function initMap() {
+            const container = document.getElementById('map-container');
+            
+            const startDrag = (e) => {
+                isDragging = true;
+                const clientX = e.type === 'touchstart' ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type === 'touchstart' ? e.touches[0].clientY : e.clientY;
+                startPos = { x: clientX - currentMapPos.x, y: clientY - currentMapPos.y };
+            };
+
+            const moveDrag = (e) => {
+                if (!isDragging) return;
+                const clientX = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type === 'touchmove' ? e.touches[0].clientY : e.clientY;
+                
+                let newX = clientX - startPos.x;
+                let newY = clientY - startPos.y;
+
+                // Limits
+                newX = Math.min(0, Math.max(-(2000 - container.clientWidth), newX));
+                newY = Math.min(0, Math.max(-(2000 - container.clientHeight), newY));
+
+                currentMapPos = { x: newX, y: newY };
+                mapArea.style.transform = `translate3d(${newX}px, ${newY}px, 0)`;
+            };
+
+            const endDrag = () => isDragging = false;
+
+            container.addEventListener('mousedown', startDrag);
+            window.addEventListener('mousemove', moveDrag);
+            window.addEventListener('mouseup', endDrag);
+
+            container.addEventListener('touchstart', startDrag);
+            window.addEventListener('touchmove', moveDrag);
+            window.addEventListener('touchend', endDrag);
+
+            renderMarkers();
+        }
+
+        function renderMarkers() {
+            const markerContainer = document.getElementById('map-markers');
+            markerContainer.innerHTML = rescueItems.map(item => `
+                <button onclick="openMapPopup(${item.id})" style="top: ${item.y}px; left: ${item.x}px;" class="absolute -translate-x-1/2 -translate-y-1/2 p-2 bg-white rounded-full shadow-xl border-4 border-[#718355] z-10 active:scale-90 transition-transform">
+                    <i data-lucide="map-pin" class="text-[#718355] w-7 h-7"></i>
+                    <div class="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] w-5 h-5 flex items-center justify-center rounded-full font-bold border-2 border-white">${item.expiry}</div>
+                </button>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        // --- Navigation & View Control ---
+        function switchTab(tabId) {
+            document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
+            document.getElementById(`view-${tabId}`).classList.remove('hidden');
+            
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('text-[#718355]');
+                btn.classList.add('text-slate-300');
+            });
+            event.currentTarget.classList.remove('text-slate-300');
+            event.currentTarget.classList.add('text-[#718355]');
+            
+            if (tabId === 'home') renderHome();
+            if (tabId === 'fridge') renderFridge();
+            currentTab = tabId;
+        }
+
+        // --- Home Logic ---
+        function renderHome() {
+            const alerts = inventory.filter(i => i.expiry <= 2);
+            const container = document.getElementById('home-alerts');
+            document.getElementById('notif-badge').classList.toggle('hidden', alerts.length === 0);
+            
+            if (alerts.length === 0) {
+                container.innerHTML = `<p class="text-slate-400 text-xs py-10 w-full text-center">期限が近いものはありません</p>`;
+                return;
+            }
+
+            container.innerHTML = alerts.map(item => `
+                <div class="min-w-[160px] bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col items-center">
+                    <span class="text-4xl mb-3 opacity-80">${item.image}</span>
+                    <span class="font-bold text-slate-800 text-sm mb-1">${item.name}</span>
+                    <span class="text-xs text-orange-500 font-bold bg-orange-50 px-3 py-1 rounded-full">あと ${item.expiry} 日</span>
+                </div>
+            `).join('');
+        }
+
+        // --- Fridge Logic ---
+        function renderFridge() {
+            const grid = document.getElementById('inventory-grid');
+            grid.innerHTML = inventory.map(item => `
+                <div class="p-5 rounded-3xl border-2 flex flex-col items-center text-center ${item.expiry <= 2 ? 'bg-orange-50 border-orange-200 text-orange-800' : 'bg-green-50 border-green-200 text-green-800'}">
+                    <div class="text-4xl mb-3">${item.image}</div>
+                    <h3 class="font-bold text-sm mb-1">${item.name}</h3>
+                    <div class="text-[10px] font-bold bg-white/50 px-3 py-1 rounded-full mt-2">あと ${item.expiry}日</div>
+                </div>
+            `).join('');
+        }
+
+        // --- Map Popup Logic ---
+        function openMapPopup(id) {
+            const item = rescueItems.find(i => i.id === id);
+            const popup = document.getElementById('map-item-popup');
+            const content = document.getElementById('popup-content');
+            
+            content.innerHTML = `
+                <div class="w-20 h-20 bg-slate-50 rounded-3xl flex items-center justify-center text-4xl shadow-inner">${item.image}</div>
+                <div class="flex-1">
+                    <div class="flex justify-between items-start mb-1">
+                        <h4 class="font-bold text-xl text-slate-800">${item.item}</h4>
+                        <span class="bg-orange-100 text-orange-600 text-xs px-3 py-1 rounded-full font-bold">あと${item.expiry}日</span>
+                    </div>
+                    <div class="text-sm text-slate-500 mb-6 font-medium">
+                        <span class="font-bold text-[#718355]">${item.user}</span> • ${item.distance}先
+                    </div>
+                    <button onclick="openChat('${item.user}')" class="w-full bg-[#718355] text-white py-3.5 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform">
+                        <i data-lucide="message-circle" size="18"></i> もらう（チャット）
+                    </button>
+                </div>
+            `;
+            popup.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeMapPopup() {
+            document.getElementById('map-item-popup').classList.add('hidden');
+        }
+
+        // --- Chat Logic ---
+        function openChat(userName) {
+            document.getElementById('chat-name').innerText = userName;
+            document.getElementById('chat-avatar').innerText = userName[0];
+            document.getElementById('chat-overlay').classList.remove('hidden');
+            renderMessages();
+        }
+
+        function closeChat() {
+            document.getElementById('chat-overlay').classList.add('hidden');
+        }
+
+        function renderMessages() {
+            const container = document.getElementById('chat-messages');
+            container.innerHTML = messages.map(msg => `
+                <div class="flex ${msg.sender === 'me' ? 'justify-end' : 'justify-start'}">
+                    <div class="max-w-[80%] flex items-end gap-1.5">
+                        ${msg.sender === 'me' ? `
+                            <div class="flex flex-col items-end pb-1">
+                                <span class="text-[8px] font-bold ${msg.status === 'read' ? 'text-blue-500' : 'text-slate-300'}">${msg.status === 'read' ? '既読' : '未読'}</span>
+                                <span class="text-[8px] text-slate-400">${msg.time}</span>
+                            </div>
+                        ` : ''}
+                        <div class="px-4 py-2.5 rounded-2xl text-sm font-medium shadow-sm ${msg.sender === 'me' ? 'bg-[#718355] text-white rounded-tr-none' : 'bg-white text-slate-700 rounded-tl-none border border-slate-100'}">
+                            ${msg.text}
+                        </div>
+                        ${msg.sender === 'them' ? `<span class="text-[8px] text-slate-400 pb-1">${msg.time}</span>` : ''}
+                    </div>
+                </div>
+            `).join('') + '<div id="chat-anchor"></div>';
+            document.getElementById('chat-anchor').scrollIntoView();
+        }
+
+        function sendChatMessage() {
+            const input = document.getElementById('chat-input');
+            if (!input.value.trim()) return;
+            
+            const now = new Date();
+            messages.push({
+                sender: 'me',
+                text: input.value,
+                time: now.getHours() + ':' + now.getMinutes().toString().padStart(2, '0'),
+                status: 'unread'
+            });
+            
+            input.value = '';
+            renderMessages();
+            
+            // Mock read status
+            setTimeout(() => {
+                messages[messages.length - 1].status = 'read';
+                renderMessages();
+            }, 2000);
+        }
+
+        // --- Camera Logic ---
+        async function startCamera() {
+            const overlay = document.getElementById('camera-overlay');
+            const video = document.getElementById('webcam');
+            overlay.classList.remove('hidden');
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                video.srcObject = stream;
+            } catch (e) {
+                alert('カメラの起動に失敗しました');
+                overlay.classList.add('hidden');
+            }
+        }
+
+        function stopCamera() {
+            const video = document.getElementById('webcam');
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(t => t.stop());
+            }
+            document.getElementById('camera-overlay').classList.add('hidden');
+        }
+
+        function capturePhoto() {
+            // Mock Capture
+            inventory.unshift({ id: Date.now(), name: "新しい食材", category: "未分類", expiry: 3, quantity: "1点", image: "📦" });
+            stopCamera();
+            renderFridge();
+            switchTab('fridge');
+        }
+
+        // --- Recipe Logic ---
+        function generateRecipe() {
+            const text = document.getElementById('ingredients-input').value;
+            if (!text) return;
+            
+            document.getElementById('recipe-input-area').classList.add('hidden');
+            document.getElementById('recipe-result-area').classList.remove('hidden');
+            document.getElementById('recipe-text').innerText = "AIがレシピを考えています...\n（デモ版：実際にはAPIを介してレシピを生成します）\n\n【提案：食材まるごとスープ】\n1. 食材を一口大に切ります。\n2. コンソメと一緒に煮込みます。\n3. 塩コショウで味を整えて完成！";
+        }
+
+        function backToRecipeInput() {
+            document.getElementById('recipe-input-area').classList.remove('hidden');
+            document.getElementById('recipe-result-area').classList.add('hidden');
+        }
+
+        // --- Init ---
+        window.onload = () => {
+            lucide.createIcons();
+            renderHome();
+            initMap();
+        };
+
+        function mockCall() {
+            alert('通話機能は現在デモモードです。実際の接続は行われません。');
+        }
+    </script>
+</body>
+</html>
